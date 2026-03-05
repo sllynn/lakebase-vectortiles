@@ -9,4 +9,4 @@ env:
   - name: LAKEBASE_DATABASE
     value: spatial
   - name: LAKEBASE_TABLE
-    value: parcels_geo
+    value: parcels
