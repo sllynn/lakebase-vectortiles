@@ -4,6 +4,7 @@ resources:
       name: "download-inspire-${bundle.target}"
       tasks:
         - task_key: download_inspire
+          existing_cluster_id: "0305-143008-i363vp5c"
           notebook_task:
             notebook_path: ../src/notebooks/download_inspire.py
             base_parameters:
@@ -14,6 +15,7 @@ resources:
       name: "sync-to-lakebase-${bundle.target}"
       tasks:
         - task_key: sync_to_lakebase
+          existing_cluster_id: "0305-143008-i363vp5c"
           notebook_task:
             notebook_path: ../src/notebooks/sync_to_lakebase.py
             base_parameters:
@@ -24,6 +26,7 @@ resources:
       name: "download-os-terrain-${bundle.target}"
       tasks:
         - task_key: download_os_terrain
+          existing_cluster_id: "0305-143008-i363vp5c"
           notebook_task:
             notebook_path: ../src/notebooks/download_os_terrain.py
             base_parameters:

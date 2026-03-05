@@ -6,7 +6,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install databricks-sdk psycopg[binary]
+# MAGIC %pip install databricks-sdk==0.96.0 psycopg[binary]==3.3.3
 # MAGIC %restart_python
 
 # COMMAND ----------

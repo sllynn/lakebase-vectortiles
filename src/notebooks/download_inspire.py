@@ -6,7 +6,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install geopandas beautifulsoup4
+# MAGIC %pip install geopandas==1.1.2 beautifulsoup4==4.14.3
 
 # COMMAND ----------
 

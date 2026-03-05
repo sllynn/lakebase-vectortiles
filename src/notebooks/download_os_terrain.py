@@ -6,12 +6,15 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install osdatahub databricks-sdk
-# MAGIC %restart_python
+# MAGIC %pip install osdatahub==1.3.4 databricks-sdk==0.96.0
 
 # COMMAND ----------
 
-# MAGIC %sh apt-get update && apt-get install -y gdal-bin libgdal-dev postgis
+dbutils.library.restartPython()
+
+# COMMAND ----------
+
+# MAGIC %sh apt-get update -qq && apt-get install -y -qq gdal-bin libgdal-dev postgis 2>&1 | tail -5
 
 # COMMAND ----------
 
@@ -34,19 +37,12 @@ SRID = "27700"
 LAKEBASE_DB = "spatial"
 LAKEBASE_TABLE = "terrain"
 
+spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
+spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.os_terrain")
+
 import os
 os.makedirs(VOLUME_PATH, exist_ok=True)
 os.makedirs(LOCAL_DIR, exist_ok=True)
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC ## Create Volume
-
-# COMMAND ----------
-
-spark.sql(f"CREATE SCHEMA IF NOT EXISTS {CATALOG}.{SCHEMA}")
-spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.os_terrain")
 
 # COMMAND ----------
 
@@ -55,19 +51,34 @@ spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOG}.{SCHEMA}.os_terrain")
 
 # COMMAND ----------
 
-from osdatahub import DataPackageDownload
+from osdatahub import OpenDataDownload
+import zipfile
 
-# OS Terrain 50 ASCII Grid product code
-# You may need an OS Data Hub API key set as an env var or secret
-api_key = dbutils.secrets.get(scope="os-data-hub", key="api-key")
+# OS Terrain 50 is an OpenData product (no API key needed)
+dl = OpenDataDownload("Terrain50")
+files = dl.product_list()
 
-# TODO: Download OS Terrain 50 ASCII grid tiles
-# dpd = DataPackageDownload(api_key)
-# dpd.download(product_id="...", output_dir=VOLUME_PATH)
+# Find the ASCII Grid + GML file
+asc_file = [f for f in files if "ASCII" in f.get("format", "")][0]
+zip_path = os.path.join(VOLUME_PATH, asc_file["fileName"])
 
-print(f"Download complete. Files in {VOLUME_PATH}:")
-asc_files = [f for f in os.listdir(VOLUME_PATH) if f.lower().endswith(".asc")]
-print(f"  {len(asc_files)} ASC files found")
+print(f"Downloading {asc_file['fileName']} ({asc_file['size'] / 1e6:.0f} MB)...")
+dl.download(output_dir=VOLUME_PATH, file_name=asc_file["fileName"])
+
+# Extract ASC files from the ZIP
+print("Extracting ASC files...")
+with zipfile.ZipFile(zip_path, "r") as zf:
+    asc_entries = [e for e in zf.namelist() if e.lower().endswith(".asc")]
+    for entry in asc_entries:
+        zf.extract(entry, VOLUME_PATH)
+
+asc_files = []
+for root, dirs, fnames in os.walk(VOLUME_PATH):
+    for fname in fnames:
+        if fname.lower().endswith(".asc"):
+            asc_files.append(os.path.join(root, fname))
+
+print(f"Extracted {len(asc_files)} ASC files")
 
 # COMMAND ----------
 
@@ -76,10 +87,10 @@ print(f"  {len(asc_files)} ASC files found")
 
 # COMMAND ----------
 
-import glob
 import subprocess
 
-rasters = glob.glob(f"{VOLUME_PATH}/*.asc")
+# asc_files populated from extraction step above
+rasters = asc_files
 output_sql = os.path.join(LOCAL_DIR, f"{LAKEBASE_TABLE}.sql")
 
 cmd = [
