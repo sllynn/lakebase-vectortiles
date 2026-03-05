@@ -14,7 +14,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 # Lakebase connection settings — set via env or databricks SDK
 LAKEBASE_HOST = os.environ.get("LAKEBASE_HOST", "")
 LAKEBASE_DATABASE = os.environ.get("LAKEBASE_DATABASE", "spatial")
-LAKEBASE_TABLE = os.environ.get("LAKEBASE_TABLE", "parcels")
+LAKEBASE_TABLE = os.environ.get("LAKEBASE_TABLE", "parcels_geo")
 
 pool: ConnectionPool | None = None
 

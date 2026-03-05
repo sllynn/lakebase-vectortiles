@@ -10,6 +10,16 @@ resources:
               catalog: ${var.catalog}
               schema: ${var.schema}
 
+    sync-to-lakebase:
+      name: "sync-to-lakebase-${bundle.target}"
+      tasks:
+        - task_key: sync_to_lakebase
+          notebook_task:
+            notebook_path: ../src/notebooks/sync_to_lakebase.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+
     download-os-terrain:
       name: "download-os-terrain-${bundle.target}"
       tasks:
