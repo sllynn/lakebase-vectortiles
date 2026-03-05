@@ -18,6 +18,11 @@ from databricks.sdk.service.postgres import (
     InitialEndpointSpec,
     Project,
     ProjectSpec,
+    Role,
+    RoleAuthMethod,
+    RoleIdentityType,
+    RoleMembershipRole,
+    RoleRoleSpec,
 )
 
 PROJECT_ID = "landparcels"
@@ -122,12 +127,76 @@ def enable_postgis(endpoint, endpoint_name: str):
         print(f"PostGIS enabled: {version[0]}")
 
 
+def grant_app_access(branch_name: str, endpoint, app_name: str = "landparcels-app-dev"):
+    """Create a Lakebase role for the app's service principal and grant table access."""
+    import psycopg
+
+    # Find the app and its service principal
+    try:
+        app = w.apps.get(app_name)
+    except Exception:
+        print(f"App '{app_name}' not found, skipping SP role creation")
+        return
+
+    sp_app_id = app.service_principal_client_id
+    role_id = f"app-{app_name}"
+
+    # Check if role already exists
+    existing_roles = list(w.postgres.list_roles(parent=branch_name))
+    for r in existing_roles:
+        if r.status and r.status.postgres_role == sp_app_id:
+            print(f"Role already exists for app SP: {r.name}")
+            break
+    else:
+        print(f"Creating Lakebase role for app SP {sp_app_id}...")
+        op = w.postgres.create_role(
+            parent=branch_name,
+            role=Role(
+                spec=RoleRoleSpec(
+                    auth_method=RoleAuthMethod.LAKEBASE_OAUTH_V1,
+                    identity_type=RoleIdentityType.SERVICE_PRINCIPAL,
+                    membership_roles=[RoleMembershipRole.DATABRICKS_SUPERUSER],
+                    postgres_role=sp_app_id,
+                ),
+            ),
+            role_id=role_id,
+        )
+        while not op.done:
+            time.sleep(2)
+            op = w.postgres.get_operation(op.name)
+        print(f"Role created for app SP")
+
+    # Grant table access
+    host = endpoint.status.hosts.host
+    cred = w.postgres.generate_database_credential(endpoint=endpoint.name)
+    roles = list(w.postgres.list_roles(parent=branch_name))
+    my_role = next(r for r in roles if r.status.identity_type == RoleIdentityType.USER)
+    pg_user = my_role.status.postgres_role
+
+    conninfo = (
+        f"host={host} port=5432 "
+        f"dbname={DATABASE_ID} "
+        f"user={pg_user} password={cred.token} "
+        f"sslmode=require"
+    )
+    quoted_sp = f'"{sp_app_id}"'
+    with psycopg.connect(conninfo) as conn:
+        conn.execute(f"GRANT USAGE ON SCHEMA public TO {quoted_sp};")
+        conn.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {quoted_sp};")
+        conn.execute(
+            f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {quoted_sp};"
+        )
+        conn.commit()
+    print(f"Table permissions granted to app SP")
+
+
 def main():
     project = get_or_create_project()
     branch, role = get_branch_and_role(project.name)
     endpoint = get_endpoint(branch.name)
     get_or_create_database(branch.name, role.name)
     enable_postgis(endpoint, endpoint.name)
+    grant_app_access(branch.name, endpoint)
     print("\nLakebase setup complete.")
 
 

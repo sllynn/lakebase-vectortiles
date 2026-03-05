@@ -1,6 +1,6 @@
 node_modules/
 dist/
-src/app/static/
+# src/app/static/ is the built frontend — tracked so bundle deploy includes it
 __pycache__/
 *.pyc
 .venv/

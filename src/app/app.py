@@ -32,12 +32,27 @@ def _get_conninfo() -> str:
     branch = branches[0]
     endpoints = list(w.postgres.list_endpoints(parent=branch.name))
     endpoint = endpoints[0]
+
+    # Determine our identity to find the matching Lakebase role.
+    # For a service principal, w.config.is_service_principal is True
+    # and the SP's client_id matches the postgres_role.
+    if getattr(w.config, "is_service_principal", False):
+        my_id = w.config.client_id
+    else:
+        me = w.current_user.me()
+        my_id = me.user_name
+
+    # Find the role matching our identity
     roles = list(w.postgres.list_roles(parent=branch.name))
-    role = roles[0]
+    pg_user = None
+    for role in roles:
+        if role.status and role.status.postgres_role == my_id:
+            pg_user = role.status.postgres_role
+            break
+    if pg_user is None:
+        pg_user = roles[0].status.postgres_role
 
     host = LAKEBASE_HOST or endpoint.status.hosts.host
-    pg_user = role.status.postgres_role
-
     cred = w.postgres.generate_database_credential(endpoint=endpoint.name)
 
     return (

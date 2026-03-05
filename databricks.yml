@@ -2,12 +2,9 @@ bundle:
   name: brickcon-landparcels
 
 workspace:
-  host: ${var.workspace_host}
+  host: https://fevm-brickcon-landparcels-classic.cloud.databricks.com
 
 variables:
-  workspace_host:
-    description: "Databricks workspace URL"
-    default: ""
   catalog:
     description: "Unity Catalog name"
     default: "brickcon_landparcels_classic_catalog"

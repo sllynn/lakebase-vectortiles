@@ -1,0 +1,12 @@
+command:
+  - uvicorn
+  - app:app
+  - --host
+  - 0.0.0.0
+  - --port
+  - "8000"
+env:
+  - name: LAKEBASE_DATABASE
+    value: spatial
+  - name: LAKEBASE_TABLE
+    value: parcels_geo
