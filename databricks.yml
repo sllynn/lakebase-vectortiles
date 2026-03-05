@@ -1,0 +1,26 @@
+bundle:
+  name: brickcon-landparcels
+
+workspace:
+  host: ${var.workspace_host}
+
+variables:
+  workspace_host:
+    description: "Databricks workspace URL"
+    default: ""
+  catalog:
+    description: "Unity Catalog name"
+    default: "brickcon_landparcels_classic_catalog"
+  schema:
+    description: "Schema name"
+    default: "spatial"
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+  prod:
+    mode: production

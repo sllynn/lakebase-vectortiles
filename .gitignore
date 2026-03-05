@@ -1,0 +1,9 @@
+node_modules/
+dist/
+src/app/static/
+__pycache__/
+*.pyc
+.venv/
+.env
+*.egg-info/
+.databricks/

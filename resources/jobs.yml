@@ -1,0 +1,21 @@
+resources:
+  jobs:
+    download-inspire:
+      name: "download-inspire-${bundle.target}"
+      tasks:
+        - task_key: download_inspire
+          notebook_task:
+            notebook_path: ../src/notebooks/download_inspire.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+
+    download-os-terrain:
+      name: "download-os-terrain-${bundle.target}"
+      tasks:
+        - task_key: download_os_terrain
+          notebook_task:
+            notebook_path: ../src/notebooks/download_os_terrain.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}

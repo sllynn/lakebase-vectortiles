@@ -1,0 +1,19 @@
+resources:
+  apps:
+    landparcels-app:
+      name: "landparcels-app-${bundle.target}"
+      description: "UK Land Parcels Viewer - INSPIRE polygons + OS Terrain 50"
+      source_code_path: ../src/app
+      config:
+        command:
+          - uvicorn
+          - app:app
+          - --host
+          - 0.0.0.0
+          - --port
+          - "8000"
+        env:
+          - name: LAKEBASE_HOST
+            value: ${var.lakebase_host}
+          - name: LAKEBASE_DATABASE
+            value: ${var.lakebase_database}
