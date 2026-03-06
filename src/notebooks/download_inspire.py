@@ -114,34 +114,39 @@ print("\nDownload complete!")
 
 import zipfile
 
-zip_files = [f for f in os.listdir(ZIP_PATH) if f.endswith(".zip")]
-print(f"Extracting GML from {len(zip_files)} archives...\n")
+existing_gmls = set(os.listdir(GML_PATH)) if os.path.exists(GML_PATH) else set()
 
-gml_count_total = 0
-for i, zip_filename in enumerate(zip_files, 1):
-    print(f"[{i}/{len(zip_files)}] {zip_filename}...", end=" ")
-    try:
-        zip_path = os.path.join(ZIP_PATH, zip_filename)
-        archive_name = os.path.splitext(zip_filename)[0]
+if existing_gmls:
+    print(f"Found {len(existing_gmls)} existing GML files, skipping extraction")
+else:
+    zip_files = [f for f in os.listdir(ZIP_PATH) if f.endswith(".zip")]
+    print(f"Extracting GML from {len(zip_files)} archives...\n")
 
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            gml_count = 0
-            for entry in zf.namelist():
-                if entry.lower().endswith(".gml"):
-                    original = os.path.basename(entry)
-                    new_name = f"{archive_name}_{original}"
-                    gml_path = os.path.join(GML_PATH, new_name)
+    gml_count_total = 0
+    for i, zip_filename in enumerate(zip_files, 1):
+        print(f"[{i}/{len(zip_files)}] {zip_filename}...", end=" ")
+        try:
+            zip_path = os.path.join(ZIP_PATH, zip_filename)
+            archive_name = os.path.splitext(zip_filename)[0]
 
-                    with open(gml_path, "wb") as f:
-                        f.write(zf.read(entry))
-                    gml_count += 1
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                gml_count = 0
+                for entry in zf.namelist():
+                    if entry.lower().endswith(".gml"):
+                        original = os.path.basename(entry)
+                        new_name = f"{archive_name}_{original}"
+                        gml_path = os.path.join(GML_PATH, new_name)
 
-            gml_count_total += gml_count
-            print(f"extracted {gml_count} GML files")
-    except Exception as e:
-        print(f"error: {e}")
+                        with open(gml_path, "wb") as f:
+                            f.write(zf.read(entry))
+                        gml_count += 1
 
-print(f"\nTotal GML files: {gml_count_total}")
+                gml_count_total += gml_count
+                print(f"extracted {gml_count} GML files")
+        except Exception as e:
+            print(f"error: {e}")
+
+    print(f"\nTotal GML files: {gml_count_total}")
 
 # COMMAND ----------
 
@@ -265,15 +270,22 @@ print("GML DataSource registered")
 import pyspark.databricks.sql.functions as DBF
 import pyspark.sql.functions as F
 
-df = spark.read.format("gml").load(GML_PATH)
+try:
+    existing_count = spark.table(TABLE).count()
+except Exception:
+    existing_count = 0
 
-df_with_geoms = (
-    df
-    .withColumn("geometry", DBF.st_geomfromwkb("geometry_wkb", F.lit(27700)))
-    .drop("geometry_wkb")
-)
+if existing_count > 0:
+    print(f"Table {TABLE} already has {existing_count:,} rows, skipping write")
+else:
+    df = spark.read.format("gml").load(GML_PATH)
 
-df_with_geoms.write.mode("overwrite").saveAsTable(TABLE)
+    df_with_geoms = (
+        df
+        .withColumn("geometry", DBF.st_geomfromwkb("geometry_wkb", F.lit(27700)))
+    )
 
-count = spark.table(TABLE).count()
-print(f"Total polygons written: {count:,}")
+    df_with_geoms.write.mode("overwrite").saveAsTable(TABLE)
+
+    count = spark.table(TABLE).count()
+    print(f"Total polygons written: {count:,}")

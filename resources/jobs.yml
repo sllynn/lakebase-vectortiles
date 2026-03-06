@@ -2,9 +2,16 @@ resources:
   jobs:
     download-inspire:
       name: "download-inspire-${bundle.target}"
+      job_clusters:
+        - job_cluster_key: ingestion_cluster
+          new_cluster:
+            spark_version: "18.1.x-photon-scala2.13"
+            node_type_id: "i3.xlarge"
+            num_workers: 4
+            data_security_mode: "SINGLE_USER"
       tasks:
         - task_key: download_inspire
-          existing_cluster_id: "0305-143008-i363vp5c"
+          job_cluster_key: ingestion_cluster
           notebook_task:
             notebook_path: ../src/notebooks/download_inspire.py
             base_parameters:
@@ -13,9 +20,16 @@ resources:
 
     sync-to-lakebase:
       name: "sync-to-lakebase-${bundle.target}"
+      job_clusters:
+        - job_cluster_key: sync_cluster
+          new_cluster:
+            spark_version: "18.1.x-photon-scala2.13"
+            node_type_id: "i3.xlarge"
+            num_workers: 2
+            data_security_mode: "SINGLE_USER"
       tasks:
         - task_key: sync_to_lakebase
-          existing_cluster_id: "0305-143008-i363vp5c"
+          job_cluster_key: sync_cluster
           notebook_task:
             notebook_path: ../src/notebooks/sync_to_lakebase.py
             base_parameters:
@@ -24,9 +38,16 @@ resources:
 
     download-os-terrain:
       name: "download-os-terrain-${bundle.target}"
+      job_clusters:
+        - job_cluster_key: ingestion_cluster
+          new_cluster:
+            spark_version: "18.1.x-photon-scala2.13"
+            node_type_id: "i3.xlarge"
+            num_workers: 4
+            data_security_mode: "SINGLE_USER"
       tasks:
         - task_key: download_os_terrain
-          existing_cluster_id: "0305-143008-i363vp5c"
+          job_cluster_key: ingestion_cluster
           notebook_task:
             notebook_path: ../src/notebooks/download_os_terrain.py
             base_parameters:

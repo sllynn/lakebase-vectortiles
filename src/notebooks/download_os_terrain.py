@@ -6,7 +6,7 @@
 
 # COMMAND ----------
 
-# MAGIC %pip install osdatahub==1.3.4 databricks-sdk==0.96.0
+# MAGIC %pip install osdatahub==1.3.4 databricks-sdk==0.96.0 psycopg[binary]==3.3.3
 
 # COMMAND ----------
 
@@ -14,7 +14,7 @@ dbutils.library.restartPython()
 
 # COMMAND ----------
 
-# MAGIC %sh apt-get update -qq && apt-get install -y -qq gdal-bin libgdal-dev postgis 2>&1 | tail -5
+# MAGIC %sh sudo apt-get update -qq && sudo apt-get install -y -qq gdal-bin libgdal-dev postgis 2>&1 | tail -5 || echo "apt-get install returned non-zero (packages may already be installed)"
 
 # COMMAND ----------
 
@@ -51,34 +51,55 @@ os.makedirs(LOCAL_DIR, exist_ok=True)
 
 # COMMAND ----------
 
-from osdatahub import OpenDataDownload
 import zipfile
 
-# OS Terrain 50 is an OpenData product (no API key needed)
-dl = OpenDataDownload("Terrain50")
-files = dl.product_list()
-
-# Find the ASCII Grid + GML file
-asc_file = [f for f in files if "ASCII" in f.get("format", "")][0]
-zip_path = os.path.join(VOLUME_PATH, asc_file["fileName"])
-
-print(f"Downloading {asc_file['fileName']} ({asc_file['size'] / 1e6:.0f} MB)...")
-dl.download(output_dir=VOLUME_PATH, file_name=asc_file["fileName"])
-
-# Extract ASC files from the ZIP
-print("Extracting ASC files...")
-with zipfile.ZipFile(zip_path, "r") as zf:
-    asc_entries = [e for e in zf.namelist() if e.lower().endswith(".asc")]
-    for entry in asc_entries:
-        zf.extract(entry, VOLUME_PATH)
-
+# Check if ASC files already exist in the Volume
 asc_files = []
 for root, dirs, fnames in os.walk(VOLUME_PATH):
     for fname in fnames:
         if fname.lower().endswith(".asc"):
             asc_files.append(os.path.join(root, fname))
 
-print(f"Extracted {len(asc_files)} ASC files")
+if asc_files:
+    print(f"Found {len(asc_files)} existing ASC files in Volume, skipping download")
+else:
+    from osdatahub import OpenDataDownload
+
+    # OS Terrain 50 is an OpenData product (no API key needed)
+    dl = OpenDataDownload("Terrain50")
+    files = dl.product_list()
+
+    asc_file = [f for f in files if "ASCII" in f.get("format", "")][0]
+    zip_path = os.path.join(VOLUME_PATH, asc_file["fileName"])
+
+    print(f"Downloading {asc_file['fileName']} ({asc_file['size'] / 1e6:.0f} MB)...")
+    dl.download(output_dir=VOLUME_PATH, file_name=asc_file["fileName"])
+
+    # The outer ZIP contains nested ZIPs per grid square (e.g. data/hp.zip).
+    # Extract the inner ZIPs, then extract ASC files from each.
+    print("Extracting nested ZIPs and ASC files...")
+    with zipfile.ZipFile(zip_path, "r") as outer:
+        inner_zips = [e for e in outer.namelist() if e.lower().endswith(".zip")]
+        if inner_zips:
+            print(f"  Found {len(inner_zips)} inner ZIPs")
+            for iz in inner_zips:
+                outer.extract(iz, VOLUME_PATH)
+                inner_path = os.path.join(VOLUME_PATH, iz)
+                with zipfile.ZipFile(inner_path, "r") as inner:
+                    asc_entries = [e for e in inner.namelist() if e.lower().endswith(".asc")]
+                    for entry in asc_entries:
+                        inner.extract(entry, VOLUME_PATH)
+        else:
+            asc_entries = [e for e in outer.namelist() if e.lower().endswith(".asc")]
+            for entry in asc_entries:
+                outer.extract(entry, VOLUME_PATH)
+
+    for root, dirs, fnames in os.walk(VOLUME_PATH):
+        for fname in fnames:
+            if fname.lower().endswith(".asc"):
+                asc_files.append(os.path.join(root, fname))
+
+    print(f"Extracted {len(asc_files)} ASC files")
 
 # COMMAND ----------
 

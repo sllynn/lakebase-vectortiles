@@ -38,6 +38,10 @@ Databricks Lakehouse (Unity Catalog: stuart.spatial)
 - **Vector**: [INSPIRE polygons](https://use-land-property-data.service.gov.uk/datasets/inspire) — UK land parcel boundaries
 - **Raster**: OS Terrain 50 (ASCII grid) via `osdatahub` Python package
 
+## Development Practice
+
+- **Always check SDK method signatures before writing API calls.** Use `inspect.signature()` or `help()` locally to verify parameter names, types, and whether the method takes keyword args or typed objects. Don't guess — the cost of a failed job run is much higher than the cost of a quick local check.
+
 ## Key Dependencies
 
 - Python: `fastapi`, `psycopg`, `databricks-sdk`, `osdatahub`

@@ -7,7 +7,10 @@
 # COMMAND ----------
 
 # MAGIC %pip install databricks-sdk==0.96.0 psycopg[binary]==3.3.3
-# MAGIC %restart_python
+
+# COMMAND ----------
+
+dbutils.library.restartPython()
 
 # COMMAND ----------
 
@@ -36,6 +39,7 @@ TARGET_TABLE = "parcels"
 # COMMAND ----------
 
 from databricks.sdk import WorkspaceClient
+from databricks.sdk.service.database import SyncedDatabaseTable, SyncedTableSpec
 
 w = WorkspaceClient()
 
@@ -45,13 +49,23 @@ project = [p for p in projects if p.name.endswith(f"/{LAKEBASE_PROJECT_ID}")][0]
 branches = list(w.postgres.list_branches(parent=project.name))
 branch = branches[0]
 
+# Find the Lakebase database resource
+databases = list(w.postgres.list_databases(parent=branch.name))
+db = [d for d in databases if d.status.postgres_database == LAKEBASE_DB][0]
+print(f"Found database: {db.name}")
+
 # Create synced table from Delta to Lakebase
 # This syncs all columns EXCEPT geometry (which isn't supported by sync)
+synced_table_name = f"{db.name}/syncedTables/{TARGET_TABLE}"
 try:
     w.database.create_synced_database_table(
-        source_table_full_name=SOURCE_TABLE,
-        database_name=f"{branch.name}/databases/{LAKEBASE_DB}",
-        table_id=TARGET_TABLE,
+        synced_table=SyncedDatabaseTable(
+            name=synced_table_name,
+            database_instance_name=db.name,
+            spec=SyncedTableSpec(
+                source_table_full_name=SOURCE_TABLE,
+            ),
+        )
     )
     print(f"Synced table created: {SOURCE_TABLE} -> {LAKEBASE_DB}.{TARGET_TABLE}")
 except Exception as e:
