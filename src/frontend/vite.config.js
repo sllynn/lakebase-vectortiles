@@ -4,6 +4,10 @@ export default defineConfig({
   build: {
     outDir: "../app/static",
     emptyOutDir: true,
+    modulePreload: { polyfill: false },
+  },
+  html: {
+    cspNonce: undefined,
   },
   server: {
     proxy: {

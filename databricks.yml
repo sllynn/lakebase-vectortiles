@@ -11,6 +11,9 @@ variables:
   schema:
     description: "Schema name"
     default: "spatial"
+  lakebase_project_id:
+    description: "Lakebase project ID"
+    default: "landparcels"
 include:
   - resources/*.yml
 

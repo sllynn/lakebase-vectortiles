@@ -1,8 +1,8 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # Sync INSPIRE Data to Lakebase
-# MAGIC Creates a synced table from the Delta table to Lakebase, then runs a
-# MAGIC post-sync step to create a PostGIS geometry column with spatial index.
+# MAGIC Writes INSPIRE polygons from Delta to Lakebase via Spark JDBC,
+# MAGIC then creates a PostGIS geometry column with spatial index.
 
 # COMMAND ----------
 
@@ -29,62 +29,29 @@ LAKEBASE_PROJECT_ID = dbutils.widgets.get("lakebase_project_id")
 
 SOURCE_TABLE = f"{CATALOG}.{SCHEMA}.inspire"
 LAKEBASE_DB = "spatial"
-TARGET_TABLE = "parcels"
+STAGING_TABLE = "parcels_staging"
+TARGET_TABLE = "parcels_geo"
+
+print(f"Source: {SOURCE_TABLE}")
+print(f"Target: {LAKEBASE_DB}.{TARGET_TABLE}")
+print(f"Lakebase project: {LAKEBASE_PROJECT_ID}")
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Create Synced Table
+# MAGIC ## Get Lakebase Connection Details
 
 # COMMAND ----------
 
 from databricks.sdk import WorkspaceClient
-from databricks.sdk.service.database import SyncedDatabaseTable, SyncedTableSpec
+import psycopg
 
 w = WorkspaceClient()
 
-# Find the Lakebase project and database
 projects = list(w.postgres.list_projects())
 project = [p for p in projects if p.name.endswith(f"/{LAKEBASE_PROJECT_ID}")][0]
 branches = list(w.postgres.list_branches(parent=project.name))
 branch = branches[0]
-
-# Find the Lakebase database resource
-databases = list(w.postgres.list_databases(parent=branch.name))
-db = [d for d in databases if d.status.postgres_database == LAKEBASE_DB][0]
-print(f"Found database: {db.name}")
-
-# Create synced table from Delta to Lakebase
-# This syncs all columns EXCEPT geometry (which isn't supported by sync)
-synced_table_name = f"{db.name}/syncedTables/{TARGET_TABLE}"
-try:
-    w.database.create_synced_database_table(
-        synced_table=SyncedDatabaseTable(
-            name=synced_table_name,
-            database_instance_name=db.name,
-            spec=SyncedTableSpec(
-                source_table_full_name=SOURCE_TABLE,
-            ),
-        )
-    )
-    print(f"Synced table created: {SOURCE_TABLE} -> {LAKEBASE_DB}.{TARGET_TABLE}")
-except Exception as e:
-    if "already exists" in str(e).lower():
-        print(f"Synced table already exists")
-    else:
-        raise
-
-# COMMAND ----------
-
-# MAGIC %md
-# MAGIC ## Post-Sync: Create PostGIS Geometry Table
-# MAGIC Synced tables don't support GEOMETRY/GEOGRAPHY types, so we create a
-# MAGIC separate table with a proper PostGIS geometry column and spatial index.
-
-# COMMAND ----------
-
-import psycopg
-
 endpoints = list(w.postgres.list_endpoints(parent=branch.name))
 endpoint = endpoints[0]
 roles = list(w.postgres.list_roles(parent=branch.name))
@@ -94,6 +61,13 @@ host = endpoint.status.hosts.host
 pg_user = role.status.postgres_role
 cred = w.postgres.generate_database_credential(endpoint=endpoint.name)
 
+jdbc_url = f"jdbc:postgresql://{host}:5432/{LAKEBASE_DB}?sslmode=require"
+pg_properties = {
+    "user": pg_user,
+    "password": cred.token,
+    "driver": "org.postgresql.Driver",
+}
+
 conninfo = (
     f"host={host} port=5432 "
     f"dbname={LAKEBASE_DB} "
@@ -102,77 +76,98 @@ conninfo = (
 )
 
 with psycopg.connect(conninfo) as conn:
-    # The synced table has the WKB geometry and metadata columns.
-    # Create a new table with a proper PostGIS geometry column.
-    # Source CRS is EPSG:27700 (British National Grid), we transform to 4326 for tiles.
-    conn.execute(f"""
-        DROP TABLE IF EXISTS {TARGET_TABLE}_geo;
-    """)
-    conn.execute(f"""
-        CREATE TABLE {TARGET_TABLE}_geo (
-            inspire_id TEXT,
-            inspireid TEXT,
-            label TEXT,
-            national_cadastral_reference TEXT,
-            valid_from TEXT,
-            begin_lifespan_version TEXT,
-            geom GEOMETRY(Geometry, 4326)
-        );
-    """)
-    conn.execute(f"""
-        INSERT INTO {TARGET_TABLE}_geo (
-            inspire_id, inspireid, label,
-            national_cadastral_reference, valid_from,
-            begin_lifespan_version, geom
-        )
-        SELECT
-            inspire_id,
-            inspire_id AS inspireid,
-            label,
-            national_cadastral_reference,
-            valid_from,
-            begin_lifespan_version,
-            ST_Transform(ST_SetSRID(ST_GeomFromWKB(geometry_wkb), 27700), 4326)
-        FROM {TARGET_TABLE}
-        WHERE geometry_wkb IS NOT NULL;
-    """)
-
-    # Create spatial index
-    conn.execute(f"""
-        CREATE INDEX IF NOT EXISTS {TARGET_TABLE}_geo_geom_idx
-        ON {TARGET_TABLE}_geo USING GIST (geom);
-    """)
+    conn.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
     conn.commit()
-
-    count = conn.execute(f"SELECT count(*) FROM {TARGET_TABLE}_geo").fetchone()
-    print(f"Created {TARGET_TABLE}_geo with {count[0]:,} rows and spatial index")
+    print("PostGIS extension enabled")
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Verify
+# MAGIC ## Write to Lakebase via Spark JDBC
+# MAGIC Push all columns including geometry_wkb as raw bytes. This uses Spark's
+# MAGIC distributed JDBC writer so data flows from workers, not through the driver.
+
+# COMMAND ----------
+
+df = spark.table(SOURCE_TABLE)
+
+# Select only the columns we need (drop the UC geometry column which JDBC can't handle)
+df_to_write = df.select(
+    "inspire_id", "label", "national_cadastral_reference",
+    "valid_from", "begin_lifespan_version", "geometry_wkb"
+)
+
+total = df_to_write.count()
+print(f"Writing {total:,} rows to {STAGING_TABLE} via JDBC...")
+
+df_to_write.write \
+    .jdbc(jdbc_url, STAGING_TABLE, mode="overwrite", properties=pg_properties)
+
+print(f"JDBC write complete")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Create PostGIS Geometry Table
+# MAGIC Transform WKB from EPSG:27700 (BNG) to EPSG:4326 (WGS84) and create spatial index.
+# MAGIC This runs entirely in PostGIS — no data pulled to the driver.
 
 # COMMAND ----------
 
 with psycopg.connect(conninfo) as conn:
-    # Test a simple tile query
-    row = conn.execute(f"""
-        SELECT ST_AsText(geom), inspireid
-        FROM {TARGET_TABLE}_geo
+    conn.execute(f"DROP TABLE IF EXISTS {TARGET_TABLE};")
+    conn.execute(f"""
+        CREATE TABLE {TARGET_TABLE} AS
+        SELECT
+            inspire_id,
+            label,
+            national_cadastral_reference,
+            valid_from,
+            begin_lifespan_version,
+            ST_Transform(ST_SetSRID(ST_GeomFromWKB(geometry_wkb), 27700), 4326) AS geom
+        FROM {STAGING_TABLE}
+        WHERE geometry_wkb IS NOT NULL;
+    """)
+
+    conn.execute(f"""
+        CREATE INDEX {TARGET_TABLE}_geom_idx
+        ON {TARGET_TABLE} USING GIST (geom);
+    """)
+    conn.commit()
+
+    count = conn.execute(f"SELECT count(*) FROM {TARGET_TABLE}").fetchone()
+    print(f"Created {TARGET_TABLE}: {count[0]:,} rows with spatial index")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Cleanup and Verify
+
+# COMMAND ----------
+
+with psycopg.connect(conninfo) as conn:
+    # Drop staging table
+    conn.execute(f"DROP TABLE IF EXISTS {STAGING_TABLE};")
+    conn.commit()
+    print(f"Dropped staging table {STAGING_TABLE}")
+
+    # Verify
+    rows = conn.execute(f"""
+        SELECT ST_AsText(geom), inspire_id
+        FROM {TARGET_TABLE}
         LIMIT 3;
     """).fetchall()
-    for r in row:
+    for r in rows:
         print(f"  {r[1]}: {r[0][:80]}...")
 
-    # Test MVT generation
     mvt = conn.execute(f"""
         WITH bounds AS (
             SELECT ST_MakeEnvelope(-2, 51, -1, 52, 4326) AS geom
         ),
         mvtgeom AS (
             SELECT ST_AsMVTGeom(t.geom, bounds.geom, 4096, 64, true) AS geom,
-                   t.inspireid
-            FROM {TARGET_TABLE}_geo t, bounds
+                   t.inspire_id
+            FROM {TARGET_TABLE} t, bounds
             WHERE t.geom && bounds.geom
             LIMIT 1000
         )
