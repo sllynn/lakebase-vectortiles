@@ -37,6 +37,25 @@ resources:
               schema: ${var.schema}
               lakebase_project_id: ${var.lakebase_project_id}
 
+    elevation-analysis:
+      name: "elevation-analysis-${bundle.target}"
+      job_clusters:
+        - job_cluster_key: analysis_cluster
+          new_cluster:
+            spark_version: "18.1.x-photon-scala2.13"
+            node_type_id: "i3.xlarge"
+            num_workers: 8
+            data_security_mode: "SINGLE_USER"
+      tasks:
+        - task_key: elevation_analysis
+          job_cluster_key: analysis_cluster
+          notebook_task:
+            notebook_path: ../src/notebooks/elevation_analysis.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}
+              lakebase_project_id: ${var.lakebase_project_id}
+
     download-os-terrain:
       name: "download-os-terrain-${bundle.target}"
       job_clusters:

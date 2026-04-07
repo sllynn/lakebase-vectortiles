@@ -21,6 +21,6 @@ targets:
   dev:
     mode: development
     default: true
-    cluster_id: "0305-143008-i363vp5c"
+    cluster_id: "0331-174027-90ay9s0g"
   prod:
     mode: production

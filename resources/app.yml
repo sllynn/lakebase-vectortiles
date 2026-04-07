@@ -17,3 +17,5 @@ resources:
             value: "spatial"
           - name: LAKEBASE_TABLE
             value: "parcels_geo"
+          - name: ENDPOINT_NAME
+            value: "projects/${var.lakebase_project_id}/branches/production/endpoints/primary"
