@@ -10,3 +10,5 @@ env:
     value: spatial
   - name: LAKEBASE_TABLE
     value: parcels_geo
+  - name: ENDPOINT_NAME
+    value: projects/landparcels/branches/production/endpoints/primary
